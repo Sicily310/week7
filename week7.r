@@ -4,6 +4,7 @@ library(sf)
 library(tidyverse)
 library(tmap)
 library(spdep)
+library(RColorBrewer)
 LondonWards <- st_read(here::here("statistical-gis-boundaries-london","ESRI","London_Ward.shp"))
 LondonWardsMerged <- st_read(here::here("statistical-gis-boundaries-london","ESRI","London_Ward_CityMerged.shp"))%>%
   st_transform(.,27700)
@@ -104,3 +105,145 @@ Lward.lw <- LWard_nb %>%
 
 sum(Lward.lw)
 sum(Lward.lw[1,])
+Lward.lw <- LWard_nb %>%
+  nb2listw(., style="C")
+I_LWard_Global_Density <- points_sf_joined %>%
+  pull(density) %>%
+  as.vector()%>%
+  moran.test(., Lward.lw)
+
+I_LWard_Global_Density
+C_LWard_Global_Density <- 
+  points_sf_joined %>%
+  pull(density) %>%
+  as.vector()%>%
+  geary.test(., Lward.lw)
+
+C_LWard_Global_Density
+G_LWard_Global_Density <- 
+  points_sf_joined %>%
+  pull(density) %>%
+  as.vector()%>%
+  globalG.test(., Lward.lw)
+
+G_LWard_Global_Density
+I_LWard_Local_count <- points_sf_joined %>%
+  pull(plaquecount) %>%
+  as.vector()%>%
+  localmoran(., Lward.lw)%>%
+  as_tibble()
+
+I_LWard_Local_Density <- points_sf_joined %>%
+  pull(density) %>%
+  as.vector()%>%
+  localmoran(., Lward.lw)%>%
+  as_tibble()
+
+#what does the output (the localMoran object) look like?
+slice_head(I_LWard_Local_Density, n=5)
+points_sf_joined <- points_sf_joined %>%
+  mutate(plaque_count_I = as.numeric(I_LWard_Local_count$Ii))%>%
+  mutate(plaque_count_Iz =as.numeric(I_LWard_Local_count$Z.Ii))%>%
+  mutate(density_I =as.numeric(I_LWard_Local_Density$Ii))%>%
+  mutate(density_Iz =as.numeric(I_LWard_Local_Density$Z.Ii))
+breaks1<-c(-1000,-2.58,-1.96,-1.65,1.65,1.96,2.58,1000)
+MoranColours<- rev(brewer.pal(7, "RdGy"))
+tm_shape(points_sf_joined) +
+  tm_polygons(
+    fill = "plaque_count_Iz",
+    fill.scale = tm_scale_intervals(values = "brewer.br_bg",
+                                    midpoint = "NA",
+                                    style = "fixed",
+                                    breaks=breaks1),
+    fill.legend = tm_legend(title="Local Moran's I, Blue Plaques in London",
+                            title.size=0.85,
+                            size=0.8,
+                            # plot outside of the main map
+                            #explained below
+                            position=tm_pos_out("right", 
+                                                "center",
+                                                pos.v = "center")))
+Gi_LWard_Local_Density <- points_sf_joined %>%
+  pull(density) %>%
+  as.vector()%>%
+  localG(., Lward.lw)
+
+head(Gi_LWard_Local_Density)
+points_sf_joined <- points_sf_joined %>%
+  mutate(density_G = as.numeric(Gi_LWard_Local_Density))
+tm_shape(points_sf_joined) +
+  tm_polygons(
+    fill = "density_G",
+    fill.scale = tm_scale_intervals(values = "brewer.br_bg",
+                                    midpoint = "NA",
+                                    style = "fixed",
+                                    breaks=breaks1),
+    fill.legend = tm_legend(title="Gi*, Blue Plaques in London",
+                            title.size=0.85,
+                            size=0.8,
+                            # plot outside of the main map
+                            #explained below
+                            position=tm_pos_out("right", 
+                                                "center",
+                                                pos.v = "center")))
+slice_head(points_sf_joined, n=2)
+Datatypelist <- LondonWardsMerged %>% 
+  st_drop_geometry()%>%
+  summarise_all(class) %>%
+  pivot_longer(everything(), 
+               names_to="All_variables", 
+               values_to="Variable_class")
+
+Datatypelist
+I_LWard_Local_GCSE <- LondonWardsMerged %>%
+  arrange(GSS_CODE)%>%
+  pull(average_gcse_capped_point_scores_2014) %>%
+  as.vector()%>%
+  localmoran(., Lward.lw)%>%
+  as_tibble()
+
+points_sf_joined <- points_sf_joined %>%
+  arrange(gss_code)%>%
+  mutate(GCSE_LocIz = as.numeric(I_LWard_Local_GCSE$Z.Ii))
+
+tm_shape(points_sf_joined) +
+  tm_polygons(
+    fill = "GCSE_LocIz",
+    fill.scale = tm_scale_intervals(values = "brewer.br_bg",
+                                    midpoint = "NA",
+                                    style = "fixed",
+                                    breaks=breaks1),
+    fill.legend = tm_legend(title="Local Moran's I, GCSE Scores",
+                            title.size=0.85,
+                            size=0.8,
+                            # plot outside of the main map
+                            #explained below
+                            position=tm_pos_out("right", 
+                                                "center",
+                                                pos.v = "center")))
+G_LWard_Local_GCSE <- LondonWardsMerged %>%
+  dplyr::arrange(GSS_CODE)%>%
+  dplyr::pull(average_gcse_capped_point_scores_2014) %>%
+  as.vector()%>%
+  localG(., Lward.lw)
+
+points_sf_joined <- points_sf_joined %>%
+  dplyr::arrange(gss_code)%>%
+  dplyr::mutate(GCSE_LocGiz = as.numeric(G_LWard_Local_GCSE))
+
+
+tm_shape(points_sf_joined) +
+  tm_polygons(
+    fill = "GCSE_LocGiz",
+    fill.scale = tm_scale_intervals(values = "brewer.br_bg",
+                                    midpoint = "NA",
+                                    style = "fixed",
+                                    breaks=breaks1),
+    fill.legend = tm_legend(title="Gi*, GCSE Scores",
+                            title.size=0.85,
+                            size=0.8,
+                            # plot outside of the main map
+                            #explained below
+                            position=tm_pos_out("right", 
+                                                "center",
+                                                pos.v = "center")))
